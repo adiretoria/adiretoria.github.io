@@ -1,6 +1,7 @@
 // Site novo da Diretoria (versão de TESTE, fora dos buscadores): páginas geradas no servidor a partir do banco
 // do robô, aberto SÓ PARA LEITURA. Reaproveita as regras do site atual (regras.js) e a montagem das ofertas do
-// exportador (Amazon só com nome e link, sem preço, foto nem histórico, até a PA-API).
+// exportador. Amazon com foto e preço lidos pelo robô (decisão do Erick em 10/12/2026: só neste site de teste,
+// que não está cadastrado na Amazon nem nos buscadores; o site do GitHub Pages continua só com nome e link).
 // Uso: RADAR_DB=/caminho/radar.db PORTA=8790 node servidor/servidor.js
 import { createServer } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
@@ -18,7 +19,8 @@ config.maxOfertas = 5000;
 
 const db = new DatabaseSync(resolve(RAIZ, process.env.RADAR_DB ?? config.banco), { readOnly: true });
 db.exec('pragma busy_timeout = 5000');
-const chaveDe = db.prepare('select chave from ofertas where id = ?');
+const linhaDe = db.prepare('select chave, preco_cent, preco_original_cent, preco_pix_cent, imagem, coletado, editado_em from ofertas where id = ?');
+const iso = (s) => (s ? new Date(`${s.replace(' ', 'T')}Z`).toISOString() : null);
 const historicoDe = db.prepare("select dia, preco_cent preco from precos where chave = ? and dia >= date('now', '-90 days') order by dia");
 
 // Os dados mudam a cada coleta do robô; recalcular a cada minuto basta.
@@ -27,8 +29,14 @@ function dados() {
   if (Date.now() - cache.em < 60_000) return cache.dados;
   const d = montarDados(db);
   for (const o of d.ofertas) {
-    if (o.loja === 'amazon') continue; // Amazon: histórico de preço é proibido sem a API
-    o.serie = historicoDe.all(chaveDe.get(o.id)?.chave ?? '');
+    const r = linhaDe.get(o.id);
+    if (o.loja === 'amazon' && r) { // montarDados tira preço e foto da Amazon (regra do site do Pages); aqui voltam
+      Object.assign(o, { preco: r.preco_cent > 0 ? r.preco_cent : null, de: r.preco_original_cent > r.preco_cent ? r.preco_original_cent : null,
+        pix: r.preco_pix_cent > 0 && r.preco_pix_cent < r.preco_cent ? r.preco_pix_cent : null,
+        img: /^https:\/\/[^\s"'<>()]+$/.test(r.imagem ?? '') ? r.imagem : null,
+        conferido: [iso(r.coletado), iso(r.editado_em)].filter(Boolean).sort().at(-1) ?? null, condicoesLoja: [] });
+    }
+    o.serie = historicoDe.all(r?.chave ?? '');
     o.seloHist = situacao(o).precoAtual ? seloHistorico(o.preco, o.serie) : null;
   }
   d.porId = new Map(d.ofertas.map((o) => [o.id, o]));
@@ -48,13 +56,12 @@ function pagina(titulo, corpo, atual = '') {
 <nav class="menu"><a href="/" ${atual === 'ofertas' ? 'aria-current="page"' : ''}>Ofertas</a><a href="/cupons" ${atual === 'cupons' ? 'aria-current="page"' : ''}>Cupons</a></nav>
 <span class="teste">Versão de teste</span></div></header>
 <main>${corpo}</main>
-<footer class="rodape"><p>Links de afiliado: A Diretoria pode receber comissão pelas compras, sem custo extra para você. Preços e condições podem mudar na loja a qualquer momento.</p>
-<p>A Amazon aparece só com o nome e o link do produto: o preço é conferido na própria Amazon.</p></footer></body></html>`;
+<footer class="rodape"><p>Links de afiliado: A Diretoria pode receber comissão pelas compras, sem custo extra para você. Preços e condições podem mudar na loja a qualquer momento.</p></footer></body></html>`;
 }
 
 function blocoPreco(o) {
   const p = precoComCondicoes(o);
-  if (!p) return '';
+  if (!p) return '<p class="rotulo-preco">Confira o preço na loja</p>';
   const atual = situacao(o).precoAtual;
   const d = desconto(o);
   return `<p class="preco${atual ? '' : ' antigo'}">${o.de ? `<s>${reais(o.de)}</s> ` : ''}<strong>${reais(p.principal.valor)}</strong>${d ? ` <span class="off">-${d}%</span>` : ''}</p>
@@ -65,11 +72,6 @@ const selo = (s) => (s ? `<span class="selo selo-${s.tipo}">${h(s.texto)}</span>
 
 function card(o) {
   const nomeLoja = LOJAS[o.loja] ?? o.loja;
-  if (o.loja === 'amazon') {
-    return `<article class="card card-amazon"><a class="card-foto sem-foto" href="/p/${o.id}" tabindex="-1" aria-hidden="true"><span>${h(nomeLoja)}</span></a>
-<div class="card-corpo"><p class="card-loja">${h(nomeLoja)}</p><h2><a href="/p/${o.id}">${h(o.nome)}</a></h2>
-<p class="rotulo-preco">Preço conferido na Amazon</p><a class="botao" href="${h(o.link)}" ${LINK_LOJA}>Ver preço na Amazon</a></div></article>`;
-  }
   const foto = o.img ? `<img src="${h(o.img)}" alt="" loading="lazy">` : `<span>${h(nomeLoja)}</span>`;
   return `<article class="card"><a class="card-foto${o.img ? '' : ' sem-foto'}" href="/p/${o.id}" tabindex="-1" aria-hidden="true">${foto}</a>
 <div class="card-corpo"><p class="card-loja">${h(nomeLoja)}</p><h2><a href="/p/${o.id}">${h(o.nome)}</a></h2>
@@ -118,11 +120,6 @@ function grafico(serie) {
 
 function paginaProduto(o) {
   const nomeLoja = LOJAS[o.loja] ?? o.loja;
-  if (o.loja === 'amazon') {
-    return pagina(o.nome, `<p class="voltar"><a href="/">← Ofertas</a></p><article class="produto"><div class="produto-info">
-<p class="card-loja">${h(nomeLoja)}</p><h1>${h(o.nome)}</h1><p>O preço, a foto e o histórico deste produto são conferidos na própria Amazon.</p>
-<a class="botao" href="${h(o.link)}" ${LINK_LOJA}>Ver preço na Amazon</a></div></article>`);
-  }
   const p = precoComCondicoes(o);
   const serie = o.serie ?? [];
   const valores = serie.map((s) => s.preco);
