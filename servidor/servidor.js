@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { resolve, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { montarDados, config } from '../exportador/exportar.js';
-import { LOJAS, CATEGORIAS, FAIXAS, reais, desconto, precoComCondicoes, situacao, quandoTexto, filtrarOfertas } from '../regras.js';
+import { LOJAS, CATEGORIAS, FAIXAS, reais, desconto, precoComCondicoes, situacao, quandoTexto, filtrarOfertas, haQuanto } from '../regras.js';
 import { seloHistorico, mediana } from './historico.js';
 
 const RAIZ = fileURLToPath(new URL('..', import.meta.url));
@@ -47,16 +47,49 @@ function dados() {
 const h = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const diaCurto = (dia) => `${dia.slice(8, 10)}/${dia.slice(5, 7)}`;
 const LINK_LOJA = 'rel="nofollow sponsored noopener"';
+const abaixoDoNormal = (o) => o.seloHist?.tipo === 'menor' || o.seloHist?.tipo === 'bom';
 
-function pagina(titulo, corpo, atual = '') {
+// Ícones de traço simples, desenhados aqui (sem biblioteca).
+const ICONES = {
+  inicio: '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/>',
+  selo: '<path d="M3 17l6-6 4 4 8-8M15 7h6v6"/>',
+  desconto: '<path d="M19 5L5 19M7 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM17 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/>',
+  cupons: '<path d="M3 8a2 2 0 0 0 2-2h14a2 2 0 0 0 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 0-2 2H5a2 2 0 0 0-2-2v-2a2 2 0 0 0 0-4zM10 6v12" />',
+  menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+  busca: '<path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM21 21l-5-5"/>',
+};
+const icone = (n) => `<svg class="icone" viewBox="0 0 24 24" aria-hidden="true">${ICONES[n]}</svg>`;
+
+// Menu: o mesmo na barra lateral (computador) e na página /menu (celular).
+function menu(atual) {
+  const item = (chave, href, texto, ic) => `<a href="${href}"${chave === atual ? ' aria-current="page"' : ''}>${ic ? icone(ic) : ''}<span>${h(texto)}</span></a>`;
+  return `<nav class="nav" aria-label="Menu">${item('inicio', '/', 'Início', 'inicio')}${item('selo', '/?ordem=selo', 'Abaixo do normal', 'selo')}${item('desconto', '/?ordem=desconto', 'Maior desconto', 'desconto')}${item('cupons', '/cupons', 'Cupons', 'cupons')}
+<p class="secao">Lojas</p>${Object.entries(LOJAS).map(([k, t]) => item(`loja:${k}`, `/?loja=${k}`, t)).join('')}
+<p class="secao">Categorias</p>${Object.entries(CATEGORIAS).map(([k, t]) => item(`categoria:${k}`, `/?categoria=${k}`, t)).join('')}
+<p class="secao">Preço</p>${Object.entries(FAIXAS).map(([k, [t]]) => item(`faixa:${k}`, `/?faixa=${k}`, t)).join('')}</nav>`;
+}
+
+const busca = (id, q = '') => `<form class="busca" role="search" action="/"><label class="vh" for="${id}">Buscar ofertas</label>${icone('busca')}<input id="${id}" name="q" type="search" value="${h(q)}" placeholder="Buscar ofertas"></form>`;
+
+function lateralDireita() {
+  const d = dados();
+  const destaques = d.ofertas.filter(abaixoDoNormal).slice(0, 6);
+  return `<aside class="direita" aria-label="Destaques">${busca('busca-direita')}
+${destaques.length ? `<section><h2>Abaixo do normal agora</h2>${destaques.map((o) => `<a class="mini" href="/p/${o.id}">${o.img ? `<img src="${h(o.img)}" alt="" loading="lazy">` : '<span class="mini-vazio"></span>'}<span><span class="mini-nome">${h(o.nome)}</span><span class="mini-preco"><strong>${reais(o.preco)}</strong> · ${h(LOJAS[o.loja] ?? o.loja)}</span></span></a>`).join('')}<a class="ver-tudo" href="/?ordem=selo">Ver todas</a></section>` : ''}
+<section><h2>Cupons</h2><p><a href="/cupons">${d.cupons.length} ${d.cupons.length === 1 ? 'cupom válido' : 'cupons válidos'} agora</a></p></section></aside>`;
+}
+
+function pagina(titulo, corpo, { atual = '', q = '' } = {}) {
+  const aba = (chave, href, texto, ic) => `<a href="${href}"${chave === atual ? ' aria-current="page"' : ''}>${icone(ic)}<span>${texto}</span></a>`;
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${h(titulo)} · A Diretoria</title><meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#101B2D">
-<link rel="icon" href="/img/avatar-check.png"><link rel="stylesheet" href="/site.css?v=1"></head><body>
-<header class="topo"><div class="topo-dentro"><a class="marca" href="/"><img src="/img/wordmark-azul.png" alt="A Diretoria" width="1256" height="264"></a>
-<nav class="menu"><a href="/" ${atual === 'ofertas' ? 'aria-current="page"' : ''}>Ofertas</a><a href="/cupons" ${atual === 'cupons' ? 'aria-current="page"' : ''}>Cupons</a></nav>
-<span class="teste">Versão de teste</span></div></header>
+<link rel="icon" href="/img/avatar-check.png"><link rel="stylesheet" href="/site.css?v=2"></head><body><div class="app">
+<aside class="lateral"><a class="marca" href="/"><img src="/img/wordmark-azul.png" alt="A Diretoria" width="1256" height="264"></a>${menu(atual)}<span class="teste">Versão de teste</span></aside>
+<div class="centro"><header class="topo-cel"><a class="marca" href="/"><img src="/img/wordmark-azul.png" alt="A Diretoria" width="1256" height="264"></a>${busca('busca-topo', q)}</header>
 <main>${corpo}</main>
-<footer class="rodape"><p>Links de afiliado: A Diretoria pode receber comissão pelas compras, sem custo extra para você. Preços e condições podem mudar na loja a qualquer momento.</p></footer></body></html>`;
+<footer class="rodape"><p>Links de afiliado: A Diretoria pode receber comissão pelas compras, sem custo extra para você. Preços e condições podem mudar na loja a qualquer momento.</p><p>Versão de teste.</p></footer></div>
+${lateralDireita()}</div>
+<nav class="abas" aria-label="Atalhos">${aba('inicio', '/', 'Início', 'inicio')}${aba('selo', '/?ordem=selo', 'Abaixo', 'selo')}${aba('cupons', '/cupons', 'Cupons', 'cupons')}${aba('menu', '/menu', 'Menu', 'menu')}</nav></body></html>`;
 }
 
 function blocoPreco(o) {
@@ -64,42 +97,41 @@ function blocoPreco(o) {
   if (!p) return '<p class="rotulo-preco">Confira o preço na loja</p>';
   const atual = situacao(o).precoAtual;
   const d = desconto(o);
-  return `<p class="preco${atual ? '' : ' antigo'}">${o.de ? `<s>${reais(o.de)}</s> ` : ''}<strong>${reais(p.principal.valor)}</strong>${d ? ` <span class="off">-${d}%</span>` : ''}</p>
-<p class="rotulo-preco">${h(p.principal.rotulo)}</p>`;
+  return `<p class="preco${atual ? '' : ' antigo'}"><strong>${reais(p.principal.valor)}</strong>${o.de ? ` <s>${reais(o.de)}</s>` : ''}${d ? ` <span class="off">-${d}%</span>` : ''}</p>
+${p.principal.rotulo !== 'na loja' ? `<p class="rotulo-preco">${h(p.principal.rotulo)}</p>` : ''}${atual ? '' : `<p class="rotulo-preco">Preço visto ${h(haQuanto(o.conferido))}: confira na loja</p>`}`;
 }
 
 const selo = (s) => (s ? `<span class="selo selo-${s.tipo}">${h(s.texto)}</span>` : '');
 
-function card(o) {
+// Oferta em linha: foto à esquerda, dados e botão à direita.
+function item(o) {
   const nomeLoja = LOJAS[o.loja] ?? o.loja;
-  const foto = o.img ? `<img src="${h(o.img)}" alt="" loading="lazy">` : `<span>${h(nomeLoja)}</span>`;
-  return `<article class="card"><a class="card-foto${o.img ? '' : ' sem-foto'}" href="/p/${o.id}" tabindex="-1" aria-hidden="true">${foto}</a>
-<div class="card-corpo"><p class="card-loja">${h(nomeLoja)}</p><h2><a href="/p/${o.id}">${h(o.nome)}</a></h2>
-${blocoPreco(o)}${selo(o.seloHist)}<p class="quando">${h(quandoTexto(o))}</p>
-<a class="botao" href="${h(o.link)}" ${LINK_LOJA}>Ver na loja</a></div></article>`;
+  const d = desconto(o);
+  return `<article class="item"><a class="item-foto" href="/p/${o.id}" tabindex="-1" aria-hidden="true">${o.img ? `<img src="${h(o.img)}" alt="" loading="lazy">` : `<span>${h(nomeLoja)}</span>`}${d ? `<span class="item-off">-${d}%</span>` : ''}</a>
+<div class="item-corpo"><p class="item-meta">${h(nomeLoja)} · ${h(haQuanto(o.em))}</p><h2><a href="/p/${o.id}">${h(o.nome)}</a></h2>${blocoPreco(o)}
+<div class="item-pe">${selo(o.seloHist)}<a class="botao-loja" href="${h(o.link)}" ${LINK_LOJA}>Ir para a loja <span aria-hidden="true">↗</span></a></div></div></article>`;
 }
-
-const opcoes = (lista, atual) => Object.entries(lista).map(([v, t]) => `<option value="${h(v)}"${v === atual ? ' selected' : ''}>${h(Array.isArray(t) ? t[0] : t)}</option>`).join('');
 
 function paginaOfertas(q) {
   const d = dados();
   const estado = { anteriores: true, q: q.get('q')?.slice(0, 80) ?? '', loja: q.get('loja') ?? '', categoria: q.get('categoria') ?? '', faixa: q.get('faixa') ?? '', ordem: q.get('ordem') ?? '' };
   let lista = filtrarOfertas(d.ofertas, estado);
-  if (estado.ordem === 'selo') lista = lista.filter((o) => o.seloHist?.tipo === 'menor' || o.seloHist?.tipo === 'bom');
+  if (estado.ordem === 'selo') lista = lista.filter(abaixoDoNormal);
   const total = lista.length;
   const paginas = Math.max(1, Math.ceil(total / POR_PAGINA));
   const pg = Math.min(paginas, Math.max(1, Math.floor(Number(q.get('pagina'))) || 1));
-  const link = (n) => { const p = new URLSearchParams(q); p.set('pagina', String(n)); return `?${h(p)}`; };
-  const ordens = { '': 'Mais recentes', desconto: 'Maior desconto', menor: 'Menor preço', selo: 'Abaixo do normal' };
-  return pagina('Ofertas', `<section class="abertura"><h1>Ofertas aprovadas</h1>
-<p>${total} ${total === 1 ? 'oferta' : 'ofertas'} dos últimos 90 dias, com o histórico de preço de cada uma.</p></section>
-<form class="filtros" role="search"><label>Buscar <input name="q" value="${h(estado.q)}" placeholder="Ex.: air fryer"></label>
-<label>Loja <select name="loja"><option value="">Todas</option>${opcoes(LOJAS, estado.loja)}</select></label>
-<label>Categoria <select name="categoria"><option value="">Todas</option>${opcoes(CATEGORIAS, estado.categoria)}</select></label>
-<label>Preço <select name="faixa"><option value="">Qualquer</option>${opcoes(FAIXAS, estado.faixa)}</select></label>
-<label>Ordem <select name="ordem">${opcoes(ordens, estado.ordem)}</select></label><button>Filtrar</button></form>
-<div class="grade">${lista.slice((pg - 1) * POR_PAGINA, pg * POR_PAGINA).map(card).join('') || '<p>Nenhuma oferta com esses filtros.</p>'}</div>
-${paginas > 1 ? `<nav class="paginas" aria-label="Páginas">${pg > 1 ? `<a href="${link(pg - 1)}">Anterior</a>` : ''}<span>Página ${pg} de ${paginas}</span>${pg < paginas ? `<a href="${link(pg + 1)}">Próxima</a>` : ''}</nav>` : ''}`, 'ofertas');
+  const com = (mudar) => { const p = new URLSearchParams(q); p.delete('pagina'); for (const [k, v] of Object.entries(mudar)) v ? p.set(k, v) : p.delete(k); return `?${h(p)}`; };
+  const titulo = estado.q ? `Busca: ${estado.q}` : estado.loja && LOJAS[estado.loja] ? `Ofertas ${LOJAS[estado.loja]}`
+    : estado.categoria && CATEGORIAS[estado.categoria] ? CATEGORIAS[estado.categoria] : estado.faixa && FAIXAS[estado.faixa] ? `Ofertas ${FAIXAS[estado.faixa][0].toLowerCase()}`
+    : estado.ordem === 'selo' ? 'Abaixo do normal' : 'Ofertas aprovadas';
+  const atual = estado.q ? '' : estado.loja ? `loja:${estado.loja}` : estado.categoria ? `categoria:${estado.categoria}` : estado.faixa ? `faixa:${estado.faixa}` : estado.ordem === 'selo' ? 'selo' : estado.ordem === 'desconto' ? 'desconto' : 'inicio';
+  const ordens = { '': 'Recentes', desconto: 'Maior desconto', menor: 'Menor preço', selo: 'Abaixo do normal' };
+  const chips = Object.entries(ordens).map(([k, t]) => `<a href="${com({ ordem: k })}"${estado.ordem === k ? ' aria-current="true"' : ''}>${t}</a>`).join('');
+  const pag = (n, t) => `<a href="${com({ pagina: String(n) })}">${t}</a>`;
+  return pagina(titulo, `<section class="cabeca"><h1>${h(titulo)}</h1>
+<p>${total} ${total === 1 ? 'oferta' : 'ofertas'} dos últimos 90 dias, com selo de preço pelo histórico de cada produto.</p><nav class="chips" aria-label="Ordem">${chips}</nav></section>
+<div class="feed">${lista.slice((pg - 1) * POR_PAGINA, pg * POR_PAGINA).map(item).join('') || '<p class="vazio">Nenhuma oferta com esses filtros.</p>'}</div>
+${paginas > 1 ? `<nav class="paginas" aria-label="Páginas">${pg > 1 ? pag(pg - 1, 'Anterior') : ''}<span>Página ${pg} de ${paginas}</span>${pg < paginas ? pag(pg + 1, 'Próxima') : ''}</nav>` : ''}`, { atual, q: estado.q });
 }
 
 // Gráfico do histórico em SVG feito no servidor (sem JavaScript na página).
@@ -127,22 +159,24 @@ function paginaProduto(o) {
     ? `${grafico(serie)}<p class="resumo-hist">Menor: <strong>${reais(Math.min(...valores))}</strong> · Mediana: <strong>${reais(mediana(valores))}</strong> · Maior: <strong>${reais(Math.max(...valores))}</strong> · ${serie.length} dias com preço registrado</p>`
     : '<p>Ainda não há histórico suficiente para este produto. O robô registra um preço por dia.</p>';
   return pagina(o.nome, `<p class="voltar"><a href="/">← Ofertas</a></p><article class="produto">
-${o.img ? `<img class="produto-foto" src="${h(o.img)}" alt="">` : ''}<div class="produto-info"><p class="card-loja">${h(nomeLoja)}</p><h1>${h(o.nome)}</h1>
+${o.img ? `<img class="produto-foto" src="${h(o.img)}" alt="">` : ''}<div class="produto-info"><p class="item-meta">${h(nomeLoja)}</p><h1>${h(o.nome)}</h1>
 ${blocoPreco(o)}${selo(o.seloHist)}<p class="quando">${h(quandoTexto(o))}</p>
 ${p?.alternativas.length ? `<ul class="alternativas">${p.alternativas.map((a) => `<li>${reais(a.valor)} ${h(a.rotulo)}</li>`).join('')}</ul>` : ''}
 ${p?.condicoes.length ? `<ul class="condicoes">${p.condicoes.map((c) => `<li>${h(c)}</li>`).join('')}</ul>` : ''}
-<a class="botao" href="${h(o.link)}" ${LINK_LOJA}>Ver na loja</a></div></article>
+<a class="botao" href="${h(o.link)}" ${LINK_LOJA}>Ir para a loja <span aria-hidden="true">↗</span></a></div></article>
 <section class="historico"><h2>Histórico de preço (90 dias)</h2>${historico}</section>`);
 }
 
 function paginaCupons() {
   const { cupons } = dados();
-  const itens = cupons.map((c) => `<article class="cupom"><p class="card-loja">${h(LOJAS[c.loja] ?? c.loja)}</p><h2>${h(c.titulo)}</h2>
-${c.detalhe ? `<p>${h(c.detalhe)}</p>` : ''}<p class="quando">${[c.minimo ? `Compra mínima de ${reais(c.minimo)}` : '', c.teto ? `desconto máximo de ${reais(c.teto)}` : '', c.validade ? `válido até ${h(String(c.validade).slice(0, 10).split('-').reverse().join('/'))}` : ''].filter(Boolean).join(' · ')}</p>
-<a class="botao" href="${h(c.link)}" ${LINK_LOJA}>Pegar cupom</a></article>`).join('');
-  return pagina('Cupons', `<section class="abertura"><h1>Cupons</h1><p>Cupons publicados nos grupos e ainda válidos. Confira as regras na loja antes de comprar.</p></section>
-<div class="grade grade-cupons">${itens || '<p>Nenhum cupom válido agora.</p>'}</div>`, 'cupons');
+  const itens = cupons.map((c) => `<article class="item item-cupom"><div class="item-corpo"><p class="item-meta">${h(LOJAS[c.loja] ?? c.loja)}</p><h2>${h(c.titulo)}</h2>
+${c.detalhe ? `<p class="rotulo-preco">${h(c.detalhe)}</p>` : ''}<p class="rotulo-preco">${[c.minimo ? `Compra mínima de ${reais(c.minimo)}` : '', c.teto ? `desconto máximo de ${reais(c.teto)}` : '', c.validade ? `válido até ${h(String(c.validade).slice(0, 10).split('-').reverse().join('/'))}` : ''].filter(Boolean).join(' · ')}</p>
+<div class="item-pe"><a class="botao-loja" href="${h(c.link)}" ${LINK_LOJA}>Pegar cupom <span aria-hidden="true">↗</span></a></div></div></article>`).join('');
+  return pagina('Cupons', `<section class="cabeca"><h1>Cupons</h1><p>Cupons publicados nos grupos e ainda válidos. Confira as regras na loja antes de comprar.</p></section>
+<div class="feed">${itens || '<p class="vazio">Nenhum cupom válido agora.</p>'}</div>`, { atual: 'cupons' });
 }
+
+const paginaMenu = () => pagina('Menu', `<section class="cabeca"><h1>Menu</h1></section>${menu('')}`, { atual: 'menu' });
 
 // Arquivos estáticos: só esta lista, nunca um caminho vindo da URL.
 const ESTATICOS = {
@@ -171,10 +205,11 @@ export function atender(req, res) {
     }
     if (url.pathname === '/') return enviar(200, paginaOfertas(url.searchParams));
     if (url.pathname === '/cupons') return enviar(200, paginaCupons());
+    if (url.pathname === '/menu') return enviar(200, paginaMenu());
     const id = url.pathname.match(/^\/p\/(\d{1,9})$/)?.[1];
     const o = id && dados().porId.get(Number(id));
     if (o) return enviar(200, paginaProduto(o));
-    return enviar(404, pagina('Não encontrado', '<section class="abertura"><h1>Página não encontrada</h1><p>A oferta pode ter saído da lista. <a href="/">Ver as ofertas</a></p></section>'));
+    return enviar(404, pagina('Não encontrado', '<section class="cabeca"><h1>Página não encontrada</h1><p>A oferta pode ter saído da lista. <a href="/">Ver as ofertas</a></p></section>'));
   } catch (e) {
     console.error(new Date().toISOString(), req.url, e);
     return enviar(500, 'Erro ao montar a página. Tente de novo em instantes.', 'text/plain; charset=utf-8');
