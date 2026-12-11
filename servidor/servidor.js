@@ -11,10 +11,12 @@ import { fileURLToPath } from 'node:url';
 import { montarDados, config } from '../exportador/exportar.js';
 import { LOJAS, CATEGORIAS, FAIXAS, reais, desconto, precoComCondicoes, situacao, quandoTexto, filtrarOfertas, haQuanto } from '../regras.js';
 import { seloHistorico, mediana } from './historico.js';
+import { ESPECIAIS, doEspecial } from './especiais.js';
 
 const RAIZ = fileURLToPath(new URL('..', import.meta.url));
 const POR_PAGINA = 36;
 config.dias = 90; // o site novo mostra os últimos 90 dias, não só a semana do site atual
+config.incluirSoSite = true; // e o que as buscas sem destino guardaram só para este site (o GitHub Pages não)
 config.maxOfertas = 5000;
 
 const db = new DatabaseSync(resolve(RAIZ, process.env.RADAR_DB ?? config.banco), { readOnly: true });
@@ -64,7 +66,7 @@ const icone = (n) => `<svg class="icone" viewBox="0 0 24 24" aria-hidden="true">
 function menu(atual) {
   const item = (chave, href, texto, ic) => `<a href="${href}"${chave === atual ? ' aria-current="page"' : ''}>${ic ? icone(ic) : ''}<span>${h(texto)}</span></a>`;
   return `<nav class="nav" aria-label="Menu">${item('inicio', '/', 'Início', 'inicio')}${item('selo', '/?ordem=selo', 'Abaixo do normal', 'selo')}${item('desconto', '/?ordem=desconto', 'Maior desconto', 'desconto')}${item('cupons', '/cupons', 'Cupons', 'cupons')}
-<p class="secao">Lojas</p>${Object.entries(LOJAS).map(([k, t]) => item(`loja:${k}`, `/?loja=${k}`, t)).join('')}
+${['Especiais', 'Mais buscados'].map((g) => `<p class="secao">${g}</p>${Object.entries(ESPECIAIS).filter(([, e]) => e.grupo === g).map(([k, e]) => item(`especial:${k}`, `/?especial=${k}`, e.titulo)).join('')}`).join('')}
 <p class="secao">Categorias</p>${Object.entries(CATEGORIAS).map(([k, t]) => item(`categoria:${k}`, `/?categoria=${k}`, t)).join('')}
 <p class="secao">Preço</p>${Object.entries(FAIXAS).map(([k, [t]]) => item(`faixa:${k}`, `/?faixa=${k}`, t)).join('')}</nav>`;
 }
@@ -115,16 +117,17 @@ function item(o) {
 function paginaOfertas(q) {
   const d = dados();
   const estado = { anteriores: true, q: q.get('q')?.slice(0, 80) ?? '', loja: q.get('loja') ?? '', categoria: q.get('categoria') ?? '', faixa: q.get('faixa') ?? '', ordem: q.get('ordem') ?? '' };
-  let lista = filtrarOfertas(d.ofertas, estado);
+  const especial = ESPECIAIS[q.get('especial')] ? q.get('especial') : '';
+  let lista = filtrarOfertas(especial ? d.ofertas.filter((o) => doEspecial(especial, o.nome)) : d.ofertas, estado);
   if (estado.ordem === 'selo') lista = lista.filter(abaixoDoNormal);
   const total = lista.length;
   const paginas = Math.max(1, Math.ceil(total / POR_PAGINA));
   const pg = Math.min(paginas, Math.max(1, Math.floor(Number(q.get('pagina'))) || 1));
   const com = (mudar) => { const p = new URLSearchParams(q); p.delete('pagina'); for (const [k, v] of Object.entries(mudar)) v ? p.set(k, v) : p.delete(k); return `?${h(p)}`; };
-  const titulo = estado.q ? `Busca: ${estado.q}` : estado.loja && LOJAS[estado.loja] ? `Ofertas ${LOJAS[estado.loja]}`
+  const titulo = estado.q ? `Busca: ${estado.q}` : especial ? ESPECIAIS[especial].titulo : estado.loja && LOJAS[estado.loja] ? `Ofertas ${LOJAS[estado.loja]}`
     : estado.categoria && CATEGORIAS[estado.categoria] ? CATEGORIAS[estado.categoria] : estado.faixa && FAIXAS[estado.faixa] ? `Ofertas ${FAIXAS[estado.faixa][0].toLowerCase()}`
     : estado.ordem === 'selo' ? 'Abaixo do normal' : 'Ofertas aprovadas';
-  const atual = estado.q ? '' : estado.loja ? `loja:${estado.loja}` : estado.categoria ? `categoria:${estado.categoria}` : estado.faixa ? `faixa:${estado.faixa}` : estado.ordem === 'selo' ? 'selo' : estado.ordem === 'desconto' ? 'desconto' : 'inicio';
+  const atual = estado.q ? '' : especial ? `especial:${especial}` : estado.loja ? `loja:${estado.loja}` : estado.categoria ? `categoria:${estado.categoria}` : estado.faixa ? `faixa:${estado.faixa}` : estado.ordem === 'selo' ? 'selo' : estado.ordem === 'desconto' ? 'desconto' : 'inicio';
   const ordens = { '': 'Recentes', desconto: 'Maior desconto', menor: 'Menor preço', selo: 'Abaixo do normal' };
   const chips = Object.entries(ordens).map(([k, t]) => `<a href="${com({ ordem: k })}"${estado.ordem === k ? ' aria-current="true"' : ''}>${t}</a>`).join('');
   const pag = (n, t) => `<a href="${com({ pagina: String(n) })}">${t}</a>`;

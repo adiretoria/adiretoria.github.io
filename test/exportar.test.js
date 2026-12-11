@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { montarDados, linkSeguro } from '../exportador/exportar.js';
+import { montarDados, linkSeguro, config } from '../exportador/exportar.js';
 
 // Banco mínimo com as colunas que o exportador lê (o robô real tem mais).
 function banco() {
@@ -165,5 +165,17 @@ test('Amazon: nome real do produto no título; frase de efeito vira gancho; só 
       [['Organizador Cesto Duplo Natural', 'ORGANIZE SUA GELADEIRA', 'casa', 'https://www.amazon.com.br/dp/B0CKLTF6KM?tag=nova-20']]);
   } finally {
     config.amazon = { ativo: false, tag: '' };
+  }
+});
+
+test('busca só para o site: fora do GitHub Pages, dentro do site de teste', () => {
+  const db = banco();
+  db.prepare("insert into ofertas (loja, nome, preco_cent, afiliado, fonte, coletado) values ('shopee', 'Árvore de natal', 9000, 'https://s.shopee.com.br/n', 'busca #9 site', datetime('now'))").run();
+  assert.deepEqual(montarDados(db).ofertas.map((o) => o.nome), ['Publicada']);
+  config.incluirSoSite = true;
+  try {
+    assert.deepEqual(montarDados(db).ofertas.map((o) => o.nome).sort(), ['Publicada', 'Árvore de natal']);
+  } finally {
+    delete config.incluirSoSite;
   }
 });

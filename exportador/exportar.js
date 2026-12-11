@@ -93,8 +93,9 @@ export function montarDados(db) {
   const temUrl = db.prepare("select 1 from pragma_table_info('ofertas') where name = 'url'").get();
   const ofertas = db.prepare(`select id, loja, nome, ${temUrl ? 'url' : 'null url'}, preco_cent, preco_original_cent, preco_pix_cent, imagem, afiliado, selo, cupom_loja,
     coalesce(enviado_em, coletado) enviado_em, coletado, editado_em, categoria, fonte, dados_comerciais
-    from ofertas where (enviado_em >= datetime('now', ?) ${naFila}) and revisao is null and (preco_cent > 0 or loja = 'amazon') and nome is not null
-    order by coalesce(enviado_em, coletado) desc limit ?`).all(`-${config.dias} days`, config.maxOfertas).map((o) => {
+    from ofertas where (enviado_em >= datetime('now', ?) ${naFila}
+    ${config.incluirSoSite ? "or (fonte like 'busca #% site' and coletado >= datetime('now', ?))" : ''}) and revisao is null and (preco_cent > 0 or loja = 'amazon') and nome is not null
+    order by coalesce(enviado_em, coletado) desc limit ?`).all(...[`-${config.dias} days`, ...(config.incluirSoSite ? [`-${config.dias} days`] : []), config.maxOfertas]).map((o) => {
     if (o.loja === 'amazon') {
       const amz = amazonAtiva() && linkAmazon(o.afiliado);
       const nomes = amz && separarNomeAmazon(o.nome, o.url);
