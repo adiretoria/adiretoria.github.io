@@ -141,3 +141,13 @@ main > .nav .secao { color: var(--cinza); }
   .abas a { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px; font-size: 11.5px; text-decoration: none; color: var(--cinza-claro); }
   .abas a[aria-current] { color: var(--lima); }
 }
+
+/* Gerar link */
+.gerar, .gerado { display: grid; gap: 10px; max-width: 640px; margin: 0 0 24px; }
+.gerar label, .gerado label { font-weight: 700; }
+.gerar input, .gerado input { font: inherit; font-size: 16px; width: 100%; min-height: 48px; padding: 10px 14px; border: 1px solid #CFC9B8; border-radius: 12px; background: var(--branco); color: var(--azul); }
+.gerar button { justify-self: start; font: inherit; font-weight: 700; min-height: 48px; padding: 10px 22px; border: 0; border-radius: 999px; background: var(--lima); color: var(--azul); cursor: pointer; }
+.gerar .erro { margin: 0; color: #A3261B; font-weight: 600; }
+.gerado { padding: 18px; border-radius: 16px; background: var(--branco); }
+.gerado h2 { margin: 0; font-size: 20px; }
+.gerado .botao-loja { margin-left: 0; }

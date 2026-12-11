@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { resolve, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { montarDados, config } from '../exportador/exportar.js';
-import { LOJAS, CATEGORIAS, FAIXAS, reais, desconto, precoComCondicoes, situacao, quandoTexto, filtrarOfertas, haQuanto } from '../regras.js';
+import { LOJAS, CATEGORIAS, FAIXAS, linkLoja, reais, desconto, precoComCondicoes, situacao, quandoTexto, filtrarOfertas, haQuanto } from '../regras.js';
 import { seloHistorico, mediana } from './historico.js';
 import { ESPECIAIS, doEspecial } from './especiais.js';
 
@@ -59,13 +59,14 @@ const ICONES = {
   cupons: '<path d="M3 8a2 2 0 0 0 2-2h14a2 2 0 0 0 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 0-2 2H5a2 2 0 0 0-2-2v-2a2 2 0 0 0 0-4zM10 6v12" />',
   menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
   busca: '<path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM21 21l-5-5"/>',
+  link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
 };
 const icone = (n) => `<svg class="icone" viewBox="0 0 24 24" aria-hidden="true">${ICONES[n]}</svg>`;
 
 // Menu: o mesmo na barra lateral (computador) e na página /menu (celular).
 function menu(atual) {
   const item = (chave, href, texto, ic) => `<a href="${href}"${chave === atual ? ' aria-current="page"' : ''}>${ic ? icone(ic) : ''}<span>${h(texto)}</span></a>`;
-  return `<nav class="nav" aria-label="Menu">${item('inicio', '/', 'Início', 'inicio')}${item('selo', '/?ordem=selo', 'Abaixo do normal', 'selo')}${item('desconto', '/?ordem=desconto', 'Maior desconto', 'desconto')}${item('cupons', '/cupons', 'Cupons', 'cupons')}
+  return `<nav class="nav" aria-label="Menu">${item('inicio', '/', 'Início', 'inicio')}${item('selo', '/?ordem=selo', 'Abaixo do normal', 'selo')}${item('desconto', '/?ordem=desconto', 'Maior desconto', 'desconto')}${item('cupons', '/cupons', 'Cupons', 'cupons')}${item('gerar', '/gerar', 'Gerar link', 'link')}
 ${['Especiais', 'Mais buscados'].map((g) => `<p class="secao">${g}</p>${Object.entries(ESPECIAIS).filter(([, e]) => e.grupo === g).map(([k, e]) => item(`especial:${k}`, `/?especial=${k}`, e.titulo)).join('')}`).join('')}
 <p class="secao">Categorias</p>${Object.entries(CATEGORIAS).map(([k, t]) => item(`categoria:${k}`, `/?categoria=${k}`, t)).join('')}
 <p class="secao">Preço</p>${Object.entries(FAIXAS).map(([k, [t]]) => item(`faixa:${k}`, `/?faixa=${k}`, t)).join('')}</nav>`;
@@ -179,6 +180,41 @@ ${c.detalhe ? `<p class="rotulo-preco">${h(c.detalhe)}</p>` : ''}<p class="rotul
 <div class="feed">${itens || '<p class="vazio">Nenhum cupom válido agora.</p>'}</div>`, { atual: 'cupons' });
 }
 
+// Gerar link: a pessoa cola o link de um produto que achou sozinha e recebe o link de afiliado da Diretoria.
+// Quem converte é o robô (mesma VPS), com limite de 5 links por hora por pessoa; o site só mostra o resultado.
+const ROBO = process.env.ROBO_URL ?? 'http://127.0.0.1:3000';
+function paginaGerar({ link = '', erro = '', r = null } = {}) {
+  const saida = r ? `<section class="gerado" aria-live="polite"><h2>Seu link ${h(LOJAS[r.loja] ?? '')}</h2>
+<label for="gerado">Selecione e copie o link</label><input id="gerado" type="text" readonly value="${h(r.link)}">
+<p><a class="botao-loja" href="${h(r.link)}" ${LINK_LOJA}>Abrir na loja <span aria-hidden="true">↗</span></a></p>
+<p class="rotulo-preco">Preço, estoque e condições são os da loja na hora da compra.</p></section>` : '';
+  return pagina('Gerar link', `<section class="cabeca"><h1>Gerar link</h1><p>Achou um produto por conta própria? Cole o link aqui e compre pelo link da Diretoria. Vale para Mercado Livre, Amazon, Shopee, Magalu, Nike e KaBuM.</p></section>
+<form class="gerar" method="post" action="/gerar"><label for="link">Link do produto</label><input id="link" name="link" type="url" required maxlength="2000" placeholder="https://" value="${h(link)}">
+${erro ? `<p class="erro" role="alert">${h(erro)}</p>` : ''}<button type="submit">Gerar link</button></form>${saida}`, { atual: 'gerar' });
+}
+
+async function gerarLink(req, enviar) {
+  const origem = req.headers.origin;
+  if (origem && URL.parse(origem)?.host !== req.headers.host) return enviar(403, 'Origem recusada', 'text/plain; charset=utf-8');
+  let corpo = '';
+  for await (const c of req) if ((corpo += c).length > 4096) return enviar(413, 'Link grande demais', 'text/plain; charset=utf-8');
+  const link = String(new URLSearchParams(corpo).get('link') ?? '').trim();
+  if (!process.env.GERADOR_TOKEN) return enviar(503, paginaGerar({ link, erro: 'O gerador de links está desligado agora.' }));
+  try {
+    const resp = await fetch(`${ROBO}/interno/gerar-link`, {
+      method: 'POST', body: new URLSearchParams({ link }), signal: AbortSignal.timeout(90_000),
+      headers: { 'x-interno': process.env.GERADOR_TOKEN, 'x-cliente': String(req.headers['cf-connecting-ip'] ?? req.socket.remoteAddress) },
+    });
+    const r = await resp.json();
+    const seguro = resp.ok && linkLoja(r.link, r.loja);
+    return seguro ? enviar(200, paginaGerar({ r: { loja: r.loja, link: seguro } }))
+      : enviar(resp.ok ? 502 : resp.status, paginaGerar({ link, erro: r.erro ?? 'Não deu para gerar o link agora.' }));
+  } catch (e) {
+    console.error(new Date().toISOString(), 'gerar link', e.message);
+    return enviar(503, paginaGerar({ link, erro: 'O gerador não respondeu. Tente de novo em instantes.' }));
+  }
+}
+
 const paginaMenu = () => pagina('Menu', `<section class="cabeca"><h1>Menu</h1></section>${menu('')}`, { atual: 'menu' });
 
 // Arquivos estáticos: só esta lista, nunca um caminho vindo da URL.
@@ -198,8 +234,9 @@ export function atender(req, res) {
     res.writeHead(status, { ...CABECALHOS, 'content-type': tipo, ...extra });
     res.end(req.method === 'HEAD' ? undefined : corpo);
   };
-  if (!['GET', 'HEAD'].includes(req.method)) return enviar(405, 'Método não permitido', 'text/plain; charset=utf-8');
   const url = new URL(req.url, 'http://local');
+  if (req.method === 'POST' && url.pathname === '/gerar') return gerarLink(req, enviar);
+  if (!['GET', 'HEAD'].includes(req.method)) return enviar(405, 'Método não permitido', 'text/plain; charset=utf-8');
   try {
     if (url.pathname === '/robots.txt') return enviar(200, 'User-agent: *\nDisallow: /\n', 'text/plain; charset=utf-8');
     if (ESTATICOS[url.pathname]) {
@@ -209,6 +246,7 @@ export function atender(req, res) {
     if (url.pathname === '/') return enviar(200, paginaOfertas(url.searchParams));
     if (url.pathname === '/cupons') return enviar(200, paginaCupons());
     if (url.pathname === '/menu') return enviar(200, paginaMenu());
+    if (url.pathname === '/gerar') return enviar(200, paginaGerar());
     const id = url.pathname.match(/^\/p\/(\d{1,9})$/)?.[1];
     const o = id && dados().porId.get(Number(id));
     if (o) return enviar(200, paginaProduto(o));
