@@ -5,7 +5,7 @@ const texto = (nome) => ` ${semAcento(nome).replace(/[^a-z0-9 -]/g, ' ')} `;
 
 // Café: só café, máquinas e acessórios de barista. "Café" em perfume, sabonete, vela ou roupa (cor café) fica de fora.
 const CAFE = /\b(cafes?|cafeteiras?|espresso|expresso|nespresso|dolce gusto|tres coracoes|moedor|moinho|barista|pitcher|tamper|porta ?filtro|prensa francesa|coador|v60|aeropress|chemex|moka|chaleira bico de ganso|espumador|vaporizador de leite)\b/;
-const NAO_CAFE = /\b(desodorante|perfume|colonia|body splash|sabonete|shampoo|condicionador|hidratante|creme|esfoliante|locao|oleo|vela|aromatizador|difusor|essencia|mesa|esmalte)\b/;
+const NAO_CAFE = /\b(desodorante|perfume|colonia|body splash|sabonete|shampoo|condicionador|hidratante|creme|esfoliante|locao|oleo|vela|aromatizador|difusor|essencia|mesa|esmalte|cafe (da )?manha)\b/;
 
 export const ESPECIAIS = {
   natal: {

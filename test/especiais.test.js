@@ -15,7 +15,7 @@ test('Café e acessórios: café, máquinas e barista, nunca perfume, sabonete o
   ['Cafeteira Expresso Oster', 'Café em Grãos Três Corações 1kg', 'Cápsulas Nespresso Original', 'Moedor de Café Elétrico',
     'Pitcher Inox 600ml Barista', 'Tamper 51mm', 'Prensa Francesa 600ml'],
   ['Desodorante Antitranspirante Café', 'Perfume Coffee Café Masculino', 'Sabonete Esfoliante de Café', 'Vela Aromática Café',
-    'Sandália Rasteira Cor Café', 'Mesa de Café Industrial', 'Shampoo Cafeína']));
+    'Sandália Rasteira Cor Café', 'Bandeja Café Manhã Na Cama', 'Kit Café da Manhã', 'Mesa de Café Industrial', 'Shampoo Cafeína']));
 
 test('Smart TVs sem acessórios', () => casa('smart-tv',
   ['Smart TV 50" Samsung Crystal UHD 4K', 'Smart Tv 43 Polegadas LG', 'Televisão TCL 55'],
