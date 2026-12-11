@@ -143,7 +143,8 @@ main > .nav .secao { color: var(--cinza); }
 }
 
 /* Gerar link */
-.gerar, .gerado { display: grid; gap: 10px; max-width: 640px; margin: 0 0 24px; }
+.gerar, .gerado { display: grid; gap: 10px; max-width: 640px; margin: 24px; }
+@media (max-width: 760px) { .gerar, .gerado { margin: 20px 16px; } }
 .gerar label, .gerado label { font-weight: 700; }
 .gerar input, .gerado input { font: inherit; font-size: 16px; width: 100%; min-height: 48px; padding: 10px 14px; border: 1px solid #CFC9B8; border-radius: 12px; background: var(--branco); color: var(--azul); }
 .gerar button { justify-self: start; font: inherit; font-weight: 700; min-height: 48px; padding: 10px 22px; border: 0; border-radius: 999px; background: var(--lima); color: var(--azul); cursor: pointer; }
