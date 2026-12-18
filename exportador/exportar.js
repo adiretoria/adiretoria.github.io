@@ -156,6 +156,12 @@ function git(...args) {
 // Grava só se o conteúdo mudou (o horário de geração não conta) e, com --publicar, faz commit e push.
 // Caminho relativo do banco vale a partir da pasta do site (por padrão, o robô fica na pasta irmã).
 export function exportar({ publicar = false, banco = process.env.RADAR_DB ?? config.banco } = {}) {
+  // A cópia que publica só grava dados/: alinha com o GitHub antes, senão um merge na main faz todo push
+  // seguinte ser recusado (aconteceu de 10 a 17/12/2026 e o site ficou parado uma semana).
+  if (publicar) {
+    git('fetch', '--quiet', 'origin', 'main');
+    git('reset', '--quiet', '--hard', 'origin/main');
+  }
   const db = new DatabaseSync(resolve(RAIZ, banco), { readOnly: true });
   db.exec('pragma busy_timeout = 5000');
   let dados;

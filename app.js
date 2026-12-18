@@ -141,7 +141,10 @@ function faixaDestaques(agora) {
   }));
 }
 function render() {
-  const agora=Date.now(),cupons=estado.aba==='cupons',foco=document.activeElement?.dataset.foco;
+  const agora=Date.now(),temCupom=cuponsValidos(agora).length>0;
+  // Sem cupom válido, a aba some (uma aba vazia parece site abandonado).
+  $('aba-cupons').hidden=!temCupom;if(!temCupom)estado.aba='ofertas';
+  const cupons=estado.aba==='cupons',foco=document.activeElement?.dataset.foco;
   for(const aba of ['ofertas','cupons']) {
     $(`aba-${aba}`).setAttribute('aria-selected',String(estado.aba===aba));
     $(`aba-${aba}`).tabIndex=estado.aba===aba?0:-1;$(`painel-${aba}`).hidden=estado.aba!==aba;
